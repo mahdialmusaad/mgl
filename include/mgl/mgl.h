@@ -249,11 +249,13 @@ struct mgl_internal_attribute
 };
 
 typedef struct { unsigned int id, indirect : 31, instanced : 1, ebo : 30, indexsz : 2; struct mgl_internal_attribute attribs[32]; } mgl_datastore;
+typedef struct { unsigned int id, type : 29, indexsz : 3; } mgl_buffer;
+
+typedef struct { unsigned int id, fmt : 16, filters : 16; int width, height; } mgl_texture;
+typedef struct { unsigned int id, tex, rbuf; int width, height; } mgl_framebuffer;
+
 typedef struct { unsigned int id, uniforms : 30, vertexid : 1, compute : 1; } mgl_program;
 typedef struct { unsigned int id, type : 30, vertexid : 1, fragile : 1; } mgl_shader;
-typedef struct { unsigned int id, fmt : 16, filters : 16; } mgl_texture;
-typedef struct { unsigned int id, type : 29, indexsz : 3; } mgl_buffer;
-typedef struct { unsigned int id, tex, rbuf; } mgl_framebuffer;
 typedef struct { unsigned int location, type; } mgl_uniform;
 
 /* An indirect draw command typically stored as a list in a
@@ -312,9 +314,12 @@ typedef struct {
 /* The operation is not supported by the context. */
 #define MGL_ERROR_UNSUPPORTED -255
 
+/* Make mglInit load the highest supported version. */
+#define MGL_INIT_HIGHEST -1
+
 /* Initialize library internals and GL function pointers,
    given the version used to determine functions to load, in same format as return value,
-   or -1 to load the maximum version the context supports.
+   or MGL_INIT_HIGHEST to load the maximum version the context supports.
    Returns API version loaded in the format: major * 10 + minor (i.e. version 3.3 = 33). */
 MGL_API int mglInit(void (*loader(const char *))(void), int apiver);
 /* Set the debug handler for errors. */

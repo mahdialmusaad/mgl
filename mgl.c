@@ -2090,8 +2090,7 @@ static struct mgl_context {
 	mgl_rgba blendcst, clearcol, texbordercol;
 	int downgrade_ssbo;
 
-	int version, is_es;
-	int major, minor;
+	int loaded_version, context_version, is_es;
 
 	int num_extensions;
 	int max_ubo_size, max_ssbo_size;
@@ -2101,6 +2100,8 @@ static struct mgl_context {
 
 	unsigned int currentfb, currentprogram, currentvao;
 	unsigned int currentbufs[6];
+
+	char pad[4];
 } mgl;
 
 #define API_ENTRY(glver, esver, name) { "gl" #name, offsetof(struct mgl_context, name), glver, esver }
@@ -2872,7 +2873,7 @@ static int mgl_internal_log2(unsigned int x)
 static int mgl_internal_extension(const char *name)
 {
 	unsigned int i, last = (unsigned int)mgl.num_extensions;
-	for (i = 0; i < last; ++i) if (strcmp(name, (const char *)mgl.GetStringi(GL_EXTENSIONS, i)) == 0) return 0;
+	for (i = 0; i < last; ++i) if (strcmp(name, (const char *)mgl.GetStringi(GL_EXTENSIONS, i)) == 0) return 1;
 	return 0;
 }
 
@@ -2896,6 +2897,26 @@ static mgl_datastore mgl_create_datastore(unsigned int id)
 	ret.id = id;
 	return ret;
 }
+static mgl_buffer mgl_create_buffer(unsigned int id, unsigned int type, unsigned int indexsz)
+{
+	mgl_buffer ret;
+	ret.id = id; ret.type = type; ret.indexsz = indexsz;
+	return ret;
+}
+
+static mgl_texture mgl_create_texture(unsigned int id, unsigned int fmt, unsigned int filters, int width, int height)
+{
+	mgl_texture ret;
+	ret.id = id; ret.fmt = fmt; ret.filters = filters; ret.width = width; ret.height = height;
+	return ret;
+}
+static mgl_framebuffer mgl_create_framebuffer(unsigned int id, unsigned int tex, unsigned int rbuf, int width, int height)
+{
+	mgl_framebuffer fb;
+	fb.id = id; fb.tex = tex; fb.rbuf = rbuf; fb.width = width; fb.height = height;
+	return fb;
+}
+
 static mgl_program mgl_create_program(unsigned int id, unsigned int uniforms, unsigned int vertexid, unsigned int compute)
 {
 	mgl_program ret;
@@ -2907,24 +2928,6 @@ static mgl_shader mgl_create_shader(unsigned int id, unsigned int type, unsigned
 	mgl_shader ret;
 	ret.id = id; ret.type = type; ret.vertexid = vertexid; ret.fragile = fragile;
 	return ret;
-}
-static mgl_texture mgl_create_texture(unsigned int id, unsigned int fmt, unsigned int filters)
-{
-	mgl_texture ret;
-	ret.id = id; ret.fmt = fmt; ret.filters = filters;
-	return ret;
-}
-static mgl_buffer mgl_create_buffer(unsigned int id, unsigned int type, unsigned int indexsz)
-{
-	mgl_buffer ret;
-	ret.id = id; ret.type = type; ret.indexsz = indexsz;
-	return ret;
-}
-static mgl_framebuffer mgl_create_framebuffer(unsigned int id, unsigned int tex, unsigned int rbuf)
-{
-	mgl_framebuffer fb;
-	fb.id = id; fb.tex = tex; fb.rbuf = rbuf;
-	return fb;
 }
 static mgl_uniform mgl_create_uniform(unsigned int location, unsigned int type)
 {
@@ -2976,8 +2979,8 @@ static int mgl_internal_getinteger(GLenum id)
 static int mgl_internal_value_direct(mgl_valueid type)
 {
 	switch ((int)type) {
-		case MGL_VALUE_VERSION_MAJOR: return mgl.major;
-		case MGL_VALUE_VERSION_MINOR: return mgl.minor;
+		case MGL_VALUE_VERSION_MAJOR: return mgl.loaded_version / 10;
+		case MGL_VALUE_VERSION_MINOR: return mgl.loaded_version % 10;
 		case MGL_VALUE_NUMEXTS: return mgl.num_extensions;
 		case MGL_VALUE_MAX_ATTRIBS: return mgl.max_attribs;
 		case MGL_VALUE_MAX_UNIFORMS: return mgl.max_uniforms;
@@ -3552,64 +3555,46 @@ static GLenum mgl_internal_primitive_type(mgl_drawtype type)
 	}
 }
 
-MGL_API int mglInit(void (*load(const char *))(void), int apiver)
+MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 {
-	unsigned int i, pfnlist = (int)(sizeof api_versions / sizeof *api_versions);
-	GLint major, minor, version, max;
+	unsigned int i, pfncnt = (int)(sizeof api_versions / sizeof *api_versions);
 	void (APICALL *inter)(void);
 	struct mgl_api_pfn *entry;
+	GLint context_version, max;
+
+	/* TODO: add env */
 
 #define MGL_MANUAL_LOAD(name) do { inter = load("gl" #name); memcpy(&mgl.name, &inter, sizeof inter); } while (0)
+#define SPLITVER(val) val / 10, val % 10
 
 	MGL_MANUAL_LOAD(GetIntegerv);
-	if (!mgl.GetIntegerv) return 0;
-
-	memcpy(&mgl.GetIntegerv, &inter, sizeof inter);
-	mgl.GetIntegerv(GL_MAJOR_VERSION, &major);
-	mgl.GetIntegerv(GL_MINOR_VERSION, &minor);
-	version = major * 10 + minor;
-
-	if (apiver < -1) apiver = version;
-
-	if (apiver > version) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Requesting to load API functions of a higher version than that of the current context (context %d, want %d).\n", version, apiver);
-		return 0;
-	}
-
 	MGL_MANUAL_LOAD(GetString);
-	if (!mgl.GetString) return 0;
+	if (!mgl.GetIntegerv || !mgl.GetString) return 0;
 
+	context_version = mgl_internal_getinteger(GL_MAJOR_VERSION) * 10 + mgl_internal_getinteger(GL_MINOR_VERSION);
 	mgl.is_es = strstr((const char *)mgl.GetString(GL_VERSION), "OpenGL ES") != NULL;
 
-#define CHECK_VER(major, minor_end) ((apiver / 10) == major && (apiver % 10) >= 0 && (apiver % 10) <= minor_end)
-
-	if (
-		(mgl.is_es && apiver != 10 && apiver != 20 && !CHECK_VER(3, 2)) ||
-		(!mgl.is_es && !CHECK_VER(1, 5) && !CHECK_VER(2, 1) && !CHECK_VER(3, 3) && !CHECK_VER(4, 6))
+	if (wanted_version == MGL_INIT_HIGHEST) wanted_version = context_version;
+	else if (
+		(mgl.is_es && wanted_version != 10 && wanted_version != 20 && !(wanted_version >= 30 && wanted_version <= 32)) ||
+		(!mgl.is_es && !(wanted_version >= 10 && wanted_version <= 15) && !(wanted_version >= 20 && wanted_version <= 21) && !(wanted_version >= 30 && wanted_version <= 33) && !(wanted_version >= 40 && wanted_version <= 46))
 	) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Requested version does not exist (%d.%d, ES=%d)\n", apiver / 10, apiver % 10, mgl.is_es);
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Requested version does not exist (%d.%d, ES=%d)", SPLITVER(wanted_version), mgl.is_es);
 		return 0;
-	}
-
-#undef CHECK_VER
-
-	version = apiver;
-
-	if ((mgl.is_es && version < 31) || (!mgl.is_es && version < 33)) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "At least OpenGL 3.3 or OpenGL ES 3.1 is required (ES=%d, ver=%d.%d)\n", mgl.is_es, major, minor);
+	} else if ((mgl.is_es && (wanted_version < 30 || context_version < 30)) || (!mgl.is_es && (wanted_version < 33 || context_version < 33)) || wanted_version > context_version) {
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Only a supported version that is least OpenGL 3.3 or OpenGL ES 3.1 can be loaded (ctx %d.%d, want %d.%d, ES=%d)", SPLITVER(context_version), SPLITVER(wanted_version), mgl.is_es);
 		return 0;
-	}
+	} else context_version = wanted_version;
 
-	for (i = 0; i < pfnlist; ++i) {
+	for (i = 0; i < pfncnt; ++i) {
 		entry = &api_versions[i];
-		if ((mgl.is_es && entry->glesver > version) || (!mgl.is_es && entry->glver > version)) continue;
+		if ((mgl.is_es && entry->glesver > context_version) || (!mgl.is_es && entry->glver > context_version)) continue;
 		inter = load(api_versions[i].name);
 		memcpy(((unsigned char *)&mgl) + entry->offset, &inter, sizeof inter);
 	}
 
-	mgl.version = version;
-	mgl.major = major;
-	mgl.minor = minor;
+	mgl.loaded_version = wanted_version;
+	mgl.context_version = context_version;
 
 	mgl.max_ubos = mgl_internal_getinteger(GL_MAX_UNIFORM_BUFFER_BINDINGS);
 	if ((max = mgl_internal_getinteger(GL_MAX_COMBINED_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
@@ -3632,8 +3617,10 @@ MGL_API int mglInit(void (*load(const char *))(void), int apiver)
 		MGL_MANUAL_LOAD(DispatchCompute);
 	}
 
+#undef MGL_MANUAL_LOAD
+
 	mglDebug(mgl.user_debug);
-	return version;
+	return context_version;
 }
 MGL_API void mglDebug(void (*debug_callback)(int, const char *))
 {
@@ -3675,10 +3662,11 @@ MGL_API void mglColor(mgl_coltype coltype, float r, float g, float b, float a)
 }
 MGL_API void mglTimestamp(unsigned int *lower_bits, unsigned int *higher_bits)
 {
-	GLint64 tsgl;
+	GLint64 tsgl = 0;
 	GLuint64 ts;
 
-	mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
+	if (!mgl.is_es) mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
+
 	if (tsgl < 0) ts = 0;
 	else ts = (GLuint64)tsgl;
 
@@ -3803,13 +3791,13 @@ MGL_API mgl_texture mglCreateTexture(const void *pixels, mgl_color format, int w
 	GLenum utype, uformat, iformat;
 	GLint wrap, scaling, mipmaps;
 
-	if (width <= 0 || height <= 0) return mgl_create_texture(MGL_INVALID_ID, 0, 0);
+	if (width <= 0 || height <= 0) return mgl_create_texture(MGL_INVALID_ID, 0, 0, 0, 0);
 
 	utype = mgl_internal_color_type(format);
 	uformat = mgl_internal_color_format(format);
 	iformat = mgl_internal_color_sized_type(format);
 
-	if (utype == MGL_INVALID_ENUM || uformat == MGL_INVALID_ENUM || iformat == MGL_INVALID_ENUM) return mgl_create_texture(MGL_INVALID_ID, 0, 0);
+	if (utype == MGL_INVALID_ENUM || uformat == MGL_INVALID_ENUM || iformat == MGL_INVALID_ENUM) return mgl_create_texture(MGL_INVALID_ID, 0, 0, 0, 0);
 
 	wrap = mgl_internal_texture_wrap(filters);
 	scaling = mgl_internal_texture_scaling(filters);
@@ -3839,14 +3827,16 @@ MGL_API mgl_texture mglCreateTexture(const void *pixels, mgl_color format, int w
 
 	if (mipmaps) mgl.GenerateMipmap(GL_TEXTURE_2D);
 
-	return mgl_create_texture(texture, format, filters);
+	return mgl_create_texture(texture, format, filters, width, height);
 }
 MGL_API void mglBufferTexture(mgl_texture *texture, const void *pixels, mgl_color format, int width, int height)
 {
-	int current_width, current_height, immutable;
 	GLenum utype, uformat, iformat;
+	int immutable;
 
 	if (!texture || !pixels || texture->id == MGL_INVALID_ID) return;
+	if (width <= 0 || height <= 0) return;
+
 	if (format == MGL_TEXTURE_PROPERTY_AUTO) format = (mgl_color)texture->fmt;
 
 	utype = mgl_internal_color_type(format);
@@ -3855,24 +3845,23 @@ MGL_API void mglBufferTexture(mgl_texture *texture, const void *pixels, mgl_colo
 
 	if (utype == MGL_INVALID_ENUM || uformat == MGL_INVALID_ENUM || iformat == MGL_INVALID_ENUM) return;
 
-	mgl.BindTexture(GL_TEXTURE_2D, texture->id);
-	mgl.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &current_width);
-	mgl.GetTexLevelParameteriv(GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &current_height);
-
-	if (width == MGL_TEXTURE_PROPERTY_AUTO) width = current_width;
-	if (height == MGL_TEXTURE_PROPERTY_AUTO) height = current_height;
+	if (width == MGL_TEXTURE_PROPERTY_AUTO) width = (int)texture->width;
+	if (height == MGL_TEXTURE_PROPERTY_AUTO) height = (int)texture->height;
 
 	immutable = texture->filters & MGL_TEXTURE_IMMUTABLE;
 
-	if (immutable && (width != current_width || height != current_height || (int)format != (int)texture->fmt)) {
-		mgl_internal_log(MGL_ERROR_IMMUTABLE, "Tried to modify immutable texture property (got %dx%d,%u but stored %dx%d,%d)", width, height, format, current_width, current_height, texture->fmt);
+	if (immutable && (width != texture->width || height != texture->height || (int)format != (int)texture->fmt)) {
+		mgl_internal_log(MGL_ERROR_IMMUTABLE, "Tried to modify immutable texture property (got %dx%d,%u but stored %dx%d,%d)", width, height, format, texture->width, texture->height, texture->fmt);
 		return;
 	}
 
+	mgl.BindTexture(GL_TEXTURE_2D, texture->id);
 	if (immutable) mgl.TexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, uformat, utype, pixels);
 	else mgl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)iformat, width, height, 0, uformat, utype, pixels);
 
 	texture->fmt = (unsigned int)format;
+	texture->height = height;
+	texture->width = width;
 }
 MGL_API void mglBindTexture(const mgl_texture *texture, unsigned int binding)
 {
@@ -3892,7 +3881,7 @@ MGL_API mgl_framebuffer mglCreateFramebuffer(int width, int height)
 	GLuint fb, rbuf;
 	mgl_texture tex;
 
-	if (width <= 0 || height <= 0) return mgl_create_framebuffer(MGL_INVALID_ID, 0, 0);
+	if (width <= 0 || height <= 0) return mgl_create_framebuffer(MGL_INVALID_ID, 0, 0, 0, 0);
 
 	tex = mglCreateTexture(NULL, MGL_RGB_U8, width, height, MGL_TEXTURE_WRAP_REPEAT | MGL_TEXTURE_SCALING_LINEAR);
 
@@ -3909,10 +3898,10 @@ MGL_API mgl_framebuffer mglCreateFramebuffer(int width, int height)
 
 	if (err != GL_FRAMEBUFFER_COMPLETE) {
 		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Unable to create framebuffer (%dx%d, %u,%u,%u = %u)\n", width, height, fb, tex.id, rbuf, err);
-		return mgl_create_framebuffer(MGL_INVALID_ID, 0, 0);
+		return mgl_create_framebuffer(MGL_INVALID_ID, 0, 0, 0, 0);
 	}
 
-	return mgl_create_framebuffer(fb, tex.id, rbuf);
+	return mgl_create_framebuffer(fb, tex.id, rbuf, width, height);
 }
 MGL_API void mglUseFramebuffer(const mgl_framebuffer *fb)
 {
@@ -3921,8 +3910,8 @@ MGL_API void mglUseFramebuffer(const mgl_framebuffer *fb)
 }
 MGL_API mgl_texture mglFramebufferTexture(const mgl_framebuffer *fb)
 {
-	if (!fb || fb->id == MGL_INVALID_ID) return mgl_create_texture(MGL_INVALID_ID, 0, 0);
-	return mgl_create_texture(fb->id, MGL_RGB_U8, MGL_TEXTURE_WRAP_REPEAT | MGL_TEXTURE_SCALING_LINEAR);
+	if (!fb || fb->id == MGL_INVALID_ID) return mgl_create_texture(MGL_INVALID_ID, 0, 0, 0, 0);
+	return mgl_create_texture(fb->id, MGL_RGB_U8, MGL_TEXTURE_WRAP_REPEAT | MGL_TEXTURE_SCALING_LINEAR, fb->width, fb->height);
 }
 MGL_API void mglResizeFramebuffer(mgl_framebuffer *fb, int width, int height)
 {
@@ -3985,7 +3974,7 @@ MGL_API void mglDataStoreAttribute(mgl_datastore *ds, const mgl_buffer *buffer, 
 
 	if (components == MGL_INVALID_ENUM || indices == MGL_INVALID_ENUM || datatype == MGL_INVALID_ENUM || sizeof_component == MGL_INVALID_ENUM) return;
 	if (datatype == GL_DOUBLE && !mgl.VertexAttribLPointer) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Double attribute is not supported (%d, needs 41+)", mgl.version);
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Double attribute is not supported (%d, needs 41+)", mgl.loaded_version);
 		return;
 	}
 
@@ -4030,7 +4019,7 @@ MGL_API mgl_shader mglCreateShader(mgl_shadertype type, const char **sources, in
 		return mgl_create_shader(MGL_INVALID_ID, 0, 0, 0);
 	}
 	if (basetype == GL_COMPUTE_SHADER && !mgl.DispatchCompute) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Compute shaders are not supported (%d, needs 43+)", mgl.version);
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Compute shaders are not supported (%d, needs 43+)", mgl.loaded_version);
 		return mgl_create_shader(MGL_INVALID_ID, 0, 0, 0);
 	}
 
