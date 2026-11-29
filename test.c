@@ -168,7 +168,14 @@ int main(int argc, char **argv)
 	mglDebug(err);
 	if (!mglInit(glfwGetProcAddress, apiver)) { fprintf(stderr, "Failed to load OpenGL functions\n"); exit(EXIT_FAILURE); }
 
-	printf("GL %s | GLSL %s | %s (%s)\n", mglString(MGL_STRING_VERSION), mglString(MGL_STRING_GLSLVERSION), mglString(MGL_STRING_RENDERER), mglString(MGL_STRING_VENDOR));
+	printf("GL %s (ctx %d.%d, load %d.%d) | GLSL %s | %s (%s)\n",
+	       mglString(MGL_STRING_VERSION),
+	       mglValue(MGL_VALUE_VERSION_MAJOR), mglValue(MGL_VALUE_VERSION_MINOR),
+	       mglValue(MGL_VALUE_EFFECTIVE_VERSION_MAJOR), mglValue(MGL_VALUE_EFFECTIVE_VERSION_MINOR),
+	       mglString(MGL_STRING_GLSLVERSION),
+	       mglString(MGL_STRING_RENDERER),
+	       mglString(MGL_STRING_VENDOR)
+	);
 	printf("Extensions: %d (%s, ..., %s)\n", (int)mglValue(MGL_VALUE_NUMEXTS), mglString(MGL_STRING_EXTENSION0), mglString(MGL_STRING_EXTENSION0 + (unsigned)mglValue(MGL_VALUE_NUMEXTS) - 1));
 	printf(
 		"Maximum counts: %d tex units, %d vertex attribs, %d uniforms, %d UBOs (any shader), %d SSBOs (any shader) | Maximum sizes: %dB UBO, %dB SSBO\n",

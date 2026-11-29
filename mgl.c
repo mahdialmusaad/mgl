@@ -2833,7 +2833,7 @@ static void APICALL mgl_internal_debug_callback(
 ) {
 	const char *sseverity, *stype;
 
-	if (id == 131185 || id == 131169) return;
+	if (id == 131185 || id == 131186 || id == 131169) return;
 
 	(void)length;
 	(void)source;
@@ -2979,8 +2979,10 @@ static int mgl_internal_getinteger(GLenum id)
 static int mgl_internal_value_direct(mgl_valueid type)
 {
 	switch ((int)type) {
-		case MGL_VALUE_VERSION_MAJOR: return mgl.loaded_version / 10;
-		case MGL_VALUE_VERSION_MINOR: return mgl.loaded_version % 10;
+		case MGL_VALUE_VERSION_MAJOR: return mgl.context_version / 10;
+		case MGL_VALUE_VERSION_MINOR: return mgl.context_version % 10;
+		case MGL_VALUE_EFFECTIVE_VERSION_MAJOR: return mgl.loaded_version / 10;
+		case MGL_VALUE_EFFECTIVE_VERSION_MINOR: return mgl.loaded_version % 10;
 		case MGL_VALUE_NUMEXTS: return mgl.num_extensions;
 		case MGL_VALUE_MAX_ATTRIBS: return mgl.max_attribs;
 		case MGL_VALUE_MAX_UNIFORMS: return mgl.max_uniforms;
@@ -3558,11 +3560,10 @@ static GLenum mgl_internal_primitive_type(mgl_drawtype type)
 MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 {
 	unsigned int i, pfncnt = (int)(sizeof api_versions / sizeof *api_versions);
+	const char *ver_env = getenv("MGL_FORCE_VERSION");
 	void (APICALL *inter)(void);
 	struct mgl_api_pfn *entry;
 	GLint context_version, max;
-
-	/* TODO: add env */
 
 #define MGL_MANUAL_LOAD(name) do { inter = load("gl" #name); memcpy(&mgl.name, &inter, sizeof inter); } while (0)
 #define SPLITVER(val) val / 10, val % 10
@@ -3574,6 +3575,8 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 	context_version = mgl_internal_getinteger(GL_MAJOR_VERSION) * 10 + mgl_internal_getinteger(GL_MINOR_VERSION);
 	mgl.is_es = strstr((const char *)mgl.GetString(GL_VERSION), "OpenGL ES") != NULL;
 
+	if (ver_env) wanted_version = (int)strtol(ver_env, NULL, 0);
+
 	if (wanted_version == MGL_INIT_HIGHEST) wanted_version = context_version;
 	else if (
 		(mgl.is_es && wanted_version != 10 && wanted_version != 20 && !(wanted_version >= 30 && wanted_version <= 32)) ||
@@ -3584,11 +3587,11 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 	} else if ((mgl.is_es && (wanted_version < 30 || context_version < 30)) || (!mgl.is_es && (wanted_version < 33 || context_version < 33)) || wanted_version > context_version) {
 		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Only a supported version that is least OpenGL 3.3 or OpenGL ES 3.1 can be loaded (ctx %d.%d, want %d.%d, ES=%d)", SPLITVER(context_version), SPLITVER(wanted_version), mgl.is_es);
 		return 0;
-	} else context_version = wanted_version;
+	}
 
 	for (i = 0; i < pfncnt; ++i) {
 		entry = &api_versions[i];
-		if ((mgl.is_es && entry->glesver > context_version) || (!mgl.is_es && entry->glver > context_version)) continue;
+		if ((mgl.is_es && entry->glesver > wanted_version) || (!mgl.is_es && entry->glver > wanted_version)) continue;
 		inter = load(api_versions[i].name);
 		memcpy(((unsigned char *)&mgl) + entry->offset, &inter, sizeof inter);
 	}
@@ -3648,8 +3651,7 @@ MGL_API const char *mglString(unsigned int id)
 }
 MGL_API int mglValue(mgl_valueid id)
 {
-	int result = mgl_internal_value_direct(id);
-	return result;
+	return mgl_internal_value_direct(id);
 }
 MGL_API void mglColor(mgl_coltype coltype, float r, float g, float b, float a)
 {
@@ -3665,7 +3667,7 @@ MGL_API void mglTimestamp(unsigned int *lower_bits, unsigned int *higher_bits)
 	GLint64 tsgl = 0;
 	GLuint64 ts;
 
-	if (!mgl.is_es) mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
+	mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
 
 	if (tsgl < 0) ts = 0;
 	else ts = (GLuint64)tsgl;

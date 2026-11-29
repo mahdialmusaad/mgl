@@ -132,6 +132,10 @@ typedef enum {
 	MGL_VALUE_VERSION_MAJOR,
 	/* Minor version number of context. */
 	MGL_VALUE_VERSION_MINOR,
+	/* Major version number of loaded functions. */
+	MGL_VALUE_EFFECTIVE_VERSION_MAJOR,
+	/* Minor version number of loaded functions. */
+	MGL_VALUE_EFFECTIVE_VERSION_MINOR,
 	/* Number of extensions supported. */
 	MGL_VALUE_NUMEXTS,
 	/* Maximum number of vertex shader attribute locations. */
@@ -319,7 +323,7 @@ typedef struct {
 
 /* Initialize library internals and GL function pointers,
    given the version used to determine functions to load, in same format as return value,
-   or MGL_INIT_HIGHEST to load the maximum version the context supports.
+   or MGL_INIT_HIGHEST to load all the functions the context supports.
    Returns API version loaded in the format: major * 10 + minor (i.e. version 3.3 = 33). */
 MGL_API int mglInit(void (*loader(const char *))(void), int apiver);
 /* Set the debug handler for errors. */
