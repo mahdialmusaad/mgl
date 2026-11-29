@@ -5,7 +5,7 @@ A simple yet powerful OpenGL and OpenGL ES abstractor to heavily simplify creati
 - Low overhead abstraction
 - Extensive error checking
 - Compiles in standard C89
-- Supports OpenGL 3.3+ and OpenGL ES 3.0+ contexts
+- Supports OpenGL 3.3+ (3.0+ with extensions) and OpenGL ES 3.0+ contexts
 ## Building
 The provided CMake file can be used to create a static library and build the test program (requires GLFW). You can alternatively compile the source file alongside your own program and include the header.
 ```bash

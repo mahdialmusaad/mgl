@@ -2085,6 +2085,10 @@ static struct mgl_context {
 	void (APICALL *ViewportIndexedfv)(GLuint, const GLfloat *);
 	void (APICALL *WaitSync)(GLsync, GLbitfield, GLuint64);
 
+	void (APICALL *VertexAttribDivisorARB)(GLuint, GLuint);
+	void (APICALL *DrawArraysInstancedARB)(GLenum, GLint, GLsizei, GLsizei);
+	void (APICALL *DrawElementsInstancedARB)(GLenum, GLsizei, GLenum, const void *, GLsizei);
+
 	void (*user_debug)(int, const char *);
 
 	mgl_rgba blendcst, clearcol, texbordercol;
@@ -3557,6 +3561,25 @@ static GLenum mgl_internal_primitive_type(mgl_drawtype type)
 	}
 }
 
+
+static void mgl_indirect_VertexAttribDivisor(GLuint index, GLuint divisor)
+{
+	if (mgl.VertexAttribDivisor) mgl.VertexAttribDivisor(index, divisor);
+	else mgl.VertexAttribDivisorARB(index, divisor);
+}
+
+static void mgl_indirect_DrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instance_count)
+{
+	if (mgl.DrawArraysInstanced) mgl.DrawArraysInstanced(mode, first, count, instance_count);
+	else mgl.DrawArraysInstancedARB(mode, first, count, instance_count);
+}
+
+static void mgl_indirect_DrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void *indices, GLsizei instance_count)
+{
+	if (mgl.DrawElementsInstanced) mgl.DrawElementsInstanced(mode, count, type, indices, instance_count);
+	else mgl.DrawElementsInstancedARB(mode, count, type, indices, instance_count);
+}
+
 MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 {
 	unsigned int i, pfncnt = (int)(sizeof api_versions / sizeof *api_versions);
@@ -3584,8 +3607,8 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 	) {
 		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Requested version does not exist (%d.%d, ES=%d)", SPLITVER(wanted_version), mgl.is_es);
 		return 0;
-	} else if ((mgl.is_es && (wanted_version < 30 || context_version < 30)) || (!mgl.is_es && (wanted_version < 33 || context_version < 33)) || wanted_version > context_version) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Only a supported version that is least OpenGL 3.3 or OpenGL ES 3.1 can be loaded (ctx %d.%d, want %d.%d, ES=%d)", SPLITVER(context_version), SPLITVER(wanted_version), mgl.is_es);
+	} else if ((mgl.is_es && (wanted_version < 30 || context_version < 30)) || (!mgl.is_es && (wanted_version < 30 || context_version < 30)) || wanted_version > context_version) {
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Only a supported version that is least OpenGL 3.0 (3.3 without extensions) or OpenGL ES 3.1 can be loaded (ctx %d.%d, want %d.%d, ES=%d)", SPLITVER(context_version), SPLITVER(wanted_version), mgl.is_es);
 		return 0;
 	}
 
@@ -3594,6 +3617,77 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 		if ((mgl.is_es && entry->glesver > wanted_version) || (!mgl.is_es && entry->glver > wanted_version)) continue;
 		inter = load(api_versions[i].name);
 		memcpy(((unsigned char *)&mgl) + entry->offset, &inter, sizeof inter);
+	}
+
+	mgl.num_extensions = mgl_internal_getinteger(GL_NUM_EXTENSIONS);
+
+	if (!mgl.is_es) {
+		if (!mgl.DispatchCompute && mgl_internal_extension("GL_ARB_compute_shader")) {
+			MGL_MANUAL_LOAD(DispatchCompute);
+		}
+
+		if (!mgl.BufferStorage && mgl_internal_extension("GL_ARB_buffer_storage")) {
+			MGL_MANUAL_LOAD(BufferStorage);
+		}
+
+		if (!mgl.TexStorage2D && mgl_internal_extension("GL_ARB_texture_storage")) {
+			MGL_MANUAL_LOAD(TexStorage1D);
+			MGL_MANUAL_LOAD(TexStorage2D);
+			MGL_MANUAL_LOAD(TexStorage3D);
+		}
+
+		if (!mgl.VertexAttribLPointer && mgl_internal_extension("GL_ARB_vertex_attrib_64bit")) {
+			MGL_MANUAL_LOAD(VertexAttribLPointer);
+		}
+
+		if (!mgl.DrawArraysInstancedBaseInstance && mgl_internal_extension("GL_ARB_base_instance")) {
+			MGL_MANUAL_LOAD(DrawArraysInstancedBaseInstance);
+			MGL_MANUAL_LOAD(DrawElementsInstancedBaseInstance);
+			MGL_MANUAL_LOAD(DrawElementsInstancedBaseVertexBaseInstance);
+		}
+
+		if (!mgl.DrawElementsBaseVertex && mgl_internal_extension("GL_ARB_draw_elements_base_vertex")) {
+			MGL_MANUAL_LOAD(DrawElementsBaseVertex);
+			MGL_MANUAL_LOAD(DrawRangeElementsBaseVertex);
+			MGL_MANUAL_LOAD(DrawElementsInstancedBaseVertex);
+			MGL_MANUAL_LOAD(MultiDrawElementsBaseVertex);
+		}
+
+		if (!mgl.MultiDrawArraysIndirect && mgl_internal_extension("GL_ARB_multi_draw_indirect")) {
+			MGL_MANUAL_LOAD(MultiDrawArraysIndirect);
+			MGL_MANUAL_LOAD(MultiDrawElementsIndirect);
+		}
+
+		if (!mgl.VertexAttribDivisor && mgl_internal_extension("GL_ARB_instanced_arrays")) {
+			MGL_MANUAL_LOAD(VertexAttribDivisorARB);
+		}
+
+		if (!mgl.UniformBlockBinding && mgl_internal_extension("GL_ARB_uniform_buffer_object")) {
+			MGL_MANUAL_LOAD(GetUniformIndices);
+			MGL_MANUAL_LOAD(GetActiveUniformsiv);
+			MGL_MANUAL_LOAD(GetActiveUniformName);
+			MGL_MANUAL_LOAD(GetUniformBlockIndex);
+			MGL_MANUAL_LOAD(GetActiveUniformBlockiv);
+			MGL_MANUAL_LOAD(GetActiveUniformBlockName);
+			MGL_MANUAL_LOAD(BindBufferRange);
+			MGL_MANUAL_LOAD(BindBufferBase);
+			MGL_MANUAL_LOAD(GetIntegeri_v);
+			MGL_MANUAL_LOAD(UniformBlockBinding);
+		}
+
+		if (!mgl.CopyBufferSubData && mgl_internal_extension("GL_ARB_copy_buffer")) {
+			MGL_MANUAL_LOAD(CopyBufferSubData);
+		}
+
+		if (!mgl.DrawArraysInstanced && mgl_internal_extension("GL_ARB_draw_instanced")) {
+			MGL_MANUAL_LOAD(DrawArraysInstancedARB);
+			MGL_MANUAL_LOAD(DrawElementsInstancedARB);
+		}
+	}
+
+	if (!mgl.is_es && wanted_version < 33 && !(mgl.VertexAttribDivisorARB && mgl.CopyBufferSubData && mgl.UniformBlockBinding && mgl.DrawArraysInstancedARB)) {
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Below OpenGL 3.3 is only supported via multiple extensions (%d).", wanted_version);
+		return 0;
 	}
 
 	mgl.loaded_version = wanted_version;
@@ -3612,13 +3706,8 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 	mgl.max_ssbo_size = mgl_internal_getinteger(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
 	mgl.max_ubo_size = mgl_internal_getinteger(GL_MAX_UNIFORM_BLOCK_SIZE);
 	mgl.max_uniforms = mgl_internal_getinteger(GL_MAX_UNIFORM_LOCATIONS);
-	mgl.num_extensions = mgl_internal_getinteger(GL_NUM_EXTENSIONS);
 	mgl.max_attribs = mgl_internal_getinteger(GL_MAX_VERTEX_ATTRIBS);
 	mgl.max_texunits = mgl_internal_getinteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
-
-	if (!mgl.DispatchCompute && mgl_internal_extension("GL_ARB_compute_shader")) {
-		MGL_MANUAL_LOAD(DispatchCompute);
-	}
 
 #undef MGL_MANUAL_LOAD
 
@@ -3667,7 +3756,7 @@ MGL_API void mglTimestamp(unsigned int *lower_bits, unsigned int *higher_bits)
 	GLint64 tsgl = 0;
 	GLuint64 ts;
 
-	mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
+	if (mgl.GetInteger64v) mgl.GetInteger64v(GL_TIMESTAMP, &tsgl);
 
 	if (tsgl < 0) ts = 0;
 	else ts = (GLuint64)tsgl;
@@ -3990,7 +4079,7 @@ MGL_API void mglDataStoreAttribute(mgl_datastore *ds, const mgl_buffer *buffer, 
 		const void *foffset = (const void *)(offset + (size_t)astride * i);
 
 		mgl.EnableVertexAttribArray(point);
-		mgl.VertexAttribDivisor(point, divisor);
+		mgl_indirect_VertexAttribDivisor(point, divisor);
 
 		if (datatype == GL_FLOAT) { attrib->func = 0; mgl.VertexAttribPointer(point, components, datatype, GL_FALSE, fstride, foffset); }
 		else if (datatype != GL_DOUBLE) { attrib->func = 1; mgl.VertexAttribIPointer(point, components, datatype, fstride, foffset); }
@@ -4321,8 +4410,8 @@ static void mgl_internal_draw_instanced(
 normal_draw:
 	if (ds->indexsz) {
 		if (mgl.DrawElementsInstancedBaseVertex) mgl.DrawElementsInstancedBaseVertex(drawtype, count, index_type, (const void *)data_offset, instance_count, vertex_offset);
-		else mgl.DrawElementsInstanced(drawtype, count, index_type, (const void *)data_offset, instance_count);
-	} else mgl.DrawArraysInstanced(drawtype, (GLint)data_offset, count, instance_count);
+		else mgl_indirect_DrawElementsInstanced(drawtype, count, index_type, (const void *)data_offset, instance_count);
+	} else mgl_indirect_DrawArraysInstanced(drawtype, (GLint)data_offset, count, instance_count);
 
 	if (use_scratch_ebo) mgl_internal_base_vertex_ebo(ds, data_offset, (size_t)count, ds->indexsz, -vertex_offset);
 	else if (i) mgl_internal_reset_attribs(ds, completed_bitfield);
@@ -4509,7 +4598,7 @@ MGL_API void mglDestroyBuffer(mgl_buffer *buffer, mgl_datastore *ds)
 				linkedvbo = ds->attribs[i].vbo;
 				otherdivisor |= linkedvbo != buffer->id && ds->attribs[i].divisor;
 				if (linkedvbo == buffer->id) {
-					mgl.VertexAttribDivisor(i, 0);
+					mgl_indirect_VertexAttribDivisor(i, 0);
 					mgl.DisableVertexAttribArray(i);
 				}
 				memset(&ds->attribs[i], 0, sizeof *ds->attribs);
