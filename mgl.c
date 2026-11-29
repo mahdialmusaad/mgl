@@ -3108,7 +3108,12 @@ static GLenum mgl_internal_buffer_type(mgl_buffertype type)
 		case MGL_BUFFER_INDICES_UINT: return GL_ELEMENT_ARRAY_BUFFER;
 		case MGL_BUFFER_UNIFORM: return GL_UNIFORM_BUFFER;
 		case MGL_BUFFER_DRAW_INDIRECT: return mgl.MultiDrawArraysIndirect ? GL_DRAW_INDIRECT_BUFFER : GL_COPY_READ_BUFFER;
-		case MGL_BUFFER_SHADER_STORAGE: return mgl.downgrade_ssbo ? GL_UNIFORM_BUFFER : GL_SHADER_STORAGE_BUFFER;
+		case MGL_BUFFER_SHADER_STORAGE:
+			if (!mgl.GetProgramResourceIndex || !mgl.ShaderStorageBlockBinding) {
+				mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Shader storage buffers are not supported by this context (%d)\n", mgl.loaded_version);
+				return MGL_INVALID_ENUM;
+			}
+			return mgl.downgrade_ssbo ? GL_UNIFORM_BUFFER : GL_SHADER_STORAGE_BUFFER;
 		default: MGL_INVALID_LOG("Invalid buffer type %u", type);
 	}
 }
@@ -3682,6 +3687,19 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 		if (!mgl.DrawArraysInstanced && mgl_internal_extension("GL_ARB_draw_instanced")) {
 			MGL_MANUAL_LOAD(DrawArraysInstancedARB);
 			MGL_MANUAL_LOAD(DrawElementsInstancedARB);
+		}
+
+		if (!mgl.ShaderStorageBlockBinding && mgl_internal_extension("GL_ARB_shader_storage_buffer_object")) {
+			MGL_MANUAL_LOAD(ShaderStorageBlockBinding);
+		}
+
+		if (!mgl.GetProgramResourceIndex && mgl_internal_extension("GL_ARB_program_interface_query")) {
+			MGL_MANUAL_LOAD(GetProgramInterfaceiv);
+			MGL_MANUAL_LOAD(GetProgramResourceIndex);
+			MGL_MANUAL_LOAD(GetProgramResourceName);
+			MGL_MANUAL_LOAD(GetProgramResourceiv);
+			MGL_MANUAL_LOAD(GetProgramResourceLocation);
+			MGL_MANUAL_LOAD(GetProgramResourceLocationIndex);
 		}
 	}
 
