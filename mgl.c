@@ -3711,21 +3711,25 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 	mgl.loaded_version = wanted_version;
 	mgl.context_version = context_version;
 
-	mgl.max_ubos = mgl_internal_getinteger(GL_MAX_UNIFORM_BUFFER_BINDINGS);
-	if ((max = mgl_internal_getinteger(GL_MAX_COMBINED_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
-	if ((max = mgl_internal_getinteger(GL_MAX_VERTEX_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
-	if ((max = mgl_internal_getinteger(GL_MAX_FRAGMENT_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
+	if (mgl.UniformBlockBinding) {
+		mgl.max_ubo_size = mgl_internal_getinteger(GL_MAX_UNIFORM_BLOCK_SIZE);
+		mgl.max_ubos = mgl_internal_getinteger(GL_MAX_UNIFORM_BUFFER_BINDINGS);
+		if ((max = mgl_internal_getinteger(GL_MAX_COMBINED_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
+		if ((max = mgl_internal_getinteger(GL_MAX_VERTEX_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
+		if ((max = mgl_internal_getinteger(GL_MAX_FRAGMENT_UNIFORM_BLOCKS)) < mgl.max_ubos) mgl.max_ubos = max;
+	}
 
-	mgl.max_ssbos = mgl_internal_getinteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
-	if ((max = mgl_internal_getinteger(GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
-	if ((max = mgl_internal_getinteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
-	if ((max = mgl_internal_getinteger(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
+	if (mgl.ShaderStorageBlockBinding) {
+		mgl.max_ssbo_size = mgl_internal_getinteger(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
+		mgl.max_ssbos = mgl_internal_getinteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS);
+		if ((max = mgl_internal_getinteger(GL_MAX_COMBINED_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
+		if ((max = mgl_internal_getinteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
+		if ((max = mgl_internal_getinteger(GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS)) < mgl.max_ssbos) mgl.max_ssbos = max;
+	}
 
-	mgl.max_ssbo_size = mgl_internal_getinteger(GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
-	mgl.max_ubo_size = mgl_internal_getinteger(GL_MAX_UNIFORM_BLOCK_SIZE);
 	mgl.max_uniforms = mgl_internal_getinteger(GL_MAX_UNIFORM_LOCATIONS);
 	mgl.max_attribs = mgl_internal_getinteger(GL_MAX_VERTEX_ATTRIBS);
-	mgl.max_texunits = mgl_internal_getinteger(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+	mgl.max_texunits = mgl_internal_getinteger(GL_MAX_TEXTURE_IMAGE_UNITS);
 
 #undef MGL_MANUAL_LOAD
 
