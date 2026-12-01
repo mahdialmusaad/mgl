@@ -252,8 +252,8 @@ struct mgl_internal_attribute
 	int astride, offset, stride;
 };
 
-typedef struct { unsigned int id, indirect : 31, instanced : 1, ebo : 30, indexsz : 2; struct mgl_internal_attribute attribs[32]; } mgl_datastore;
-typedef struct { unsigned int id, type : 29, indexsz : 3; } mgl_buffer;
+typedef struct { unsigned int id, type : 28, indexsz : 3, modified : 1; size_t size; void *mapped; } mgl_buffer;
+typedef struct { mgl_buffer *ebo, *indirect; unsigned int id, instanced; struct mgl_internal_attribute attribs[32]; } mgl_datastore;
 
 typedef struct { unsigned int id, fmt : 16, filters : 16; int width, height; } mgl_texture;
 typedef struct { unsigned int id, tex, rbuf; int width, height; } mgl_framebuffer;
@@ -351,16 +351,16 @@ MGL_API mgl_buffer mglCreateBuffer(mgl_buffertype type);
 /* Set the data of the created buffer.
    Data may be NULL - this will have the effect of reserving the memory.
    Index buffers must be 4 bytes each. */
-MGL_API void mglBufferData(const mgl_buffer *buffer, mgl_usage usage, const void *data, size_t bytes);
+MGL_API void mglBufferData(mgl_buffer *buffer, mgl_usage usage, const void *data, size_t bytes);
 /* Set a specific part of the buffer data. */
-MGL_API void mglBufferDataPartial(const mgl_buffer *buffer, const void *data, size_t buffer_offset, size_t bytes);
+MGL_API void mglBufferDataPartial(mgl_buffer *buffer, const void *data, size_t buffer_offset, size_t bytes);
 /* Get a specific part of the buffer data. */
 MGL_API void mglGetBufferData(const mgl_buffer *buffer, size_t buffer_offset, size_t bytes, void *results);
 /* Copy data between buffers.
    source and destination may be the same buffer, as long as the copy and paste ranges do not overlap. */
-MGL_API void mglCopyBufferData(const mgl_buffer *source, size_t source_offset, const mgl_buffer *destination, size_t destination_offset, size_t copybytes);
+MGL_API void mglCopyBufferData(const mgl_buffer *source, size_t source_offset, mgl_buffer *destination, size_t destination_offset, size_t copybytes);
 /* Map or unmap the buffer contents into memory. */
-MGL_API void *mglMapBuffer(const mgl_buffer *buffer, mgl_access access);
+MGL_API void *mglMapBuffer(mgl_buffer *buffer, mgl_access access);
 
 /* Create a texture with the specified information.
    Internally, the texture will be stored as an equivalent float type (i.e. MGL_*_F32),
@@ -393,7 +393,7 @@ MGL_API void mglResizeFramebuffer(mgl_framebuffer *fb, int width, int height);
 MGL_API mgl_datastore mglCreateDataStore(void);
 /* Add a buffer to the data store.
    Vertex buffers should be added via the mglDataStoreAttribute function, any attempts here will be ignored. */
-MGL_API void mglAddDataStoreBuffer(mgl_datastore *ds, const mgl_buffer *buffer);
+MGL_API void mglAddDataStoreBuffer(mgl_datastore *ds, mgl_buffer *buffer);
 /* Set or add an attribute to the data store, pointing to data of the given vertex buffer.
    If a matrix type is given, it will enable all adjacent indices required to hold each row of the matrix.
    For example, adding an MGL_MAT3X4 attribute at index 0 will enable indices 0, 1 and 2 - each of which will store a vec4 (stride/offset set accordingly).

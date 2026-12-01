@@ -2904,7 +2904,7 @@ static mgl_datastore mgl_create_datastore(unsigned int id)
 static mgl_buffer mgl_create_buffer(unsigned int id, unsigned int type, unsigned int indexsz)
 {
 	mgl_buffer ret;
-	ret.id = id; ret.type = type; ret.indexsz = indexsz;
+	ret.id = id; ret.type = type; ret.indexsz = indexsz; ret.mapped = NULL; ret.modified = 1;
 	return ret;
 }
 
@@ -3835,7 +3835,7 @@ MGL_API mgl_buffer mglCreateBuffer(mgl_buffertype type)
 	mgl.GenBuffers(1, &buf);
 	return mgl_create_buffer(buf, buftype, mgl_internal_ebo_indexsz(type));
 }
-MGL_API void mglBufferData(const mgl_buffer *buffer, mgl_usage usage, const void *data, size_t bytes)
+MGL_API void mglBufferData(mgl_buffer *buffer, mgl_usage usage, const void *data, size_t bytes)
 {
 	GLenum hint;
 	if (!buffer || buffer->id == MGL_INVALID_ID) return;
@@ -3845,20 +3845,33 @@ MGL_API void mglBufferData(const mgl_buffer *buffer, mgl_usage usage, const void
 	/* TODO: more buffer options */
 	if (usage == MGL_USAGE_CONSTANT && mgl.BufferStorage) mgl.BufferStorage(buffer->type, (GLsizeiptr)bytes, data, GL_DYNAMIC_STORAGE_BIT | GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_COHERENT_BIT | GL_MAP_PERSISTENT_BIT);
 	else mgl.BufferData(buffer->type, (GLsizeiptr)bytes, data, hint);
+	buffer->size = bytes;
+	buffer->modified = 1;
 }
-MGL_API void mglBufferDataPartial(const mgl_buffer *buffer, const void *data, size_t offset, size_t bytes)
+MGL_API void mglBufferDataPartial(mgl_buffer *buffer, const void *data, size_t offset, size_t bytes)
 {
 	if (!buffer || buffer->id == MGL_INVALID_ID) return;
+	if (offset + bytes > buffer->size) {
+		mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The section to buffer data into goes past the buffer's total size (%u + %u > %u).", (unsigned int)offset, (unsigned int)bytes, (unsigned int)buffer->size);
+		return;
+	}
+
 	mgl_internal_use_buffer(buffer);
 	mgl.BufferSubData(buffer->type, (GLintptr)offset, (GLsizeiptr)bytes, data);
+	buffer->modified = 1;
 }
 MGL_API void mglGetBufferData(const mgl_buffer *buffer, size_t buffer_offset, size_t bytes, void *results)
 {
 	if (!buffer || buffer->id == MGL_INVALID_ID) return;
+	if (buffer_offset + bytes > buffer->size) {
+		mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The section to retrieve buffer data from goes past the buffer's total size (%u + %u > %u).", (unsigned int)buffer_offset, (unsigned int)bytes, (unsigned int)buffer->size);
+		return;
+	}
+
 	mgl_internal_use_buffer(buffer);
 	mgl.GetBufferSubData(buffer->type, (GLintptr)buffer_offset, (GLsizeiptr)bytes, results);
 }
-MGL_API void mglCopyBufferData(const mgl_buffer *source, size_t source_offset, const mgl_buffer *destination, size_t destination_offset, size_t copybytes)
+MGL_API void mglCopyBufferData(const mgl_buffer *source, size_t source_offset, mgl_buffer *destination, size_t destination_offset, size_t copybytes)
 {
 	GLuint prev_dest;
 	if (!source || source->id == MGL_INVALID_ID) return;
@@ -3879,22 +3892,33 @@ MGL_API void mglCopyBufferData(const mgl_buffer *source, size_t source_offset, c
 		}
 	}
 
+	if (source_offset + copybytes > source->size) {
+			mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The source region goes past the source buffer's total size (%u + %u > %u).", (unsigned int)source_offset, (unsigned int)copybytes, (unsigned int)source->size);
+			return;
+	} else if (destination_offset + copybytes > source->size) {
+		mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The destination region goes past the destination buffer's total size (%u + %u > %u).", (unsigned int)destination_offset, (unsigned int)copybytes, (unsigned int)destination->size);
+		return;
+	}
+
 	mgl_internal_use_buffer(source);
 	prev_dest = mgl.currentbufs[mgl_internal_buffer_index(destination->type)];
 
 	if (source != destination) mgl.BindBuffer(GL_COPY_WRITE_BUFFER, destination->id);
 	mgl.CopyBufferSubData(source->type, source == destination ? destination->type : GL_COPY_WRITE_BUFFER, (GLintptr)source_offset, (GLintptr)destination_offset, (GLsizeiptr)copybytes);
 	if (source != destination && prev_dest == destination->id) mgl.BindBuffer(destination->type, destination->id);
+	destination->modified = 1;
 }
-MGL_API void *mglMapBuffer(const mgl_buffer *buffer, mgl_access access)
+MGL_API void *mglMapBuffer(mgl_buffer *buffer, mgl_access access)
 {
 	void *result = NULL;
 	if (!buffer || buffer->id == MGL_INVALID_ID) return NULL;
+	if (buffer->mapped) mgl.UnmapBuffer(buffer->id);
 	mgl_internal_use_buffer(buffer);
 	if (access != MGL_ACCESS_UNMAP) {
 		GLenum uaccess = mgl_internal_access_type(access);
 		if (uaccess != MGL_INVALID_ENUM) result = mgl.MapBuffer(buffer->type, uaccess);
 	} else mgl.UnmapBuffer(buffer->id);
+	buffer->mapped = result;
 	return result;
 }
 
@@ -4042,7 +4066,7 @@ MGL_API mgl_datastore mglCreateDataStore(void)
 	mgl.GenVertexArrays(1, &ds);
 	return mgl_create_datastore(ds);
 }
-MGL_API void mglAddDataStoreBuffer(mgl_datastore *ds, const mgl_buffer *buffer)
+MGL_API void mglAddDataStoreBuffer(mgl_datastore *ds, mgl_buffer *buffer)
 {
 	if (!ds || ds->id == MGL_INVALID_ID || buffer->id == MGL_INVALID_ID) return;
 
@@ -4052,18 +4076,18 @@ MGL_API void mglAddDataStoreBuffer(mgl_datastore *ds, const mgl_buffer *buffer)
 	}
 
 	if (buffer->type == GL_ELEMENT_ARRAY_BUFFER) {
-		if (ds->indexsz) {
+		if (ds->ebo) {
 			mgl_internal_log(MGL_ERROR_BUFFER_TYPE, "The data store already has an index buffer (DSID %u | BID %u, %u)", ds->id, buffer->id, (unsigned int)buffer->type);
 			return;
-		} else ds->indexsz = buffer->indexsz;
+		} else ds->ebo = buffer;
 
 		mgl_internal_use_ds(ds);
 		mgl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffer->id);
 		mgl.currentbufs[mgl_internal_buffer_index(buffer->type)] = buffer->id;
-		ds->ebo = buffer->id;
+		ds->ebo = buffer;
 	} else if (buffer->type == GL_DRAW_INDIRECT_BUFFER || buffer->type == GL_COPY_READ_BUFFER) {
 		if (ds->indirect) mgl_internal_log(MGL_ERROR_BUFFER_TYPE, "The data store already has an indirect buffer (DSID %u | BID %u, %u)", ds->id, buffer->id, (unsigned int)buffer->type);
-		else ds->indirect = buffer->id;
+		else ds->indirect = buffer;
 		return;
 	}
 }
@@ -4325,6 +4349,11 @@ MGL_API void mglDraw(const mgl_datastore *ds, const mgl_program *program, mgl_dr
 	GLenum drawtype;
 
 	if (ds->id == MGL_INVALID_ID || program->id == MGL_INVALID_ID) return;
+	if (!count) return;
+	if (ds->ebo && offset + count > (unsigned int)(ds->ebo->size / (unsigned int)ds->ebo->indexsz)) {
+		mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The indices offset and count go outside the amount of indices stored (%u + %u > %u)", offset, count, (unsigned int)(ds->ebo->size / (unsigned int)ds->ebo->indexsz));
+		return;
+	}
 
 	drawtype = mgl_internal_primitive_type(primitive);
 	if (drawtype == MGL_INVALID_ENUM) return;
@@ -4332,31 +4361,70 @@ MGL_API void mglDraw(const mgl_datastore *ds, const mgl_program *program, mgl_dr
 	mgl_internal_use_program(program);
 	mgl_internal_use_ds(ds);
 
-	if (ds->indexsz) mgl.DrawElements(drawtype, (GLsizei)count, mgl_internal_indexsz_type(ds->indexsz), (const void *)((size_t)offset * (size_t)ds->indexsz));
+	if (ds->ebo) mgl.DrawElements(drawtype, (GLsizei)count, mgl_internal_indexsz_type(ds->ebo->indexsz), (const void *)((size_t)offset * (size_t)ds->ebo->indexsz));
 	else mgl.DrawArrays(drawtype, (GLint)offset, (GLsizei)count);
 }
 
 static void mgl_internal_base_vertex_ebo(
 	const mgl_datastore *ds,
 	size_t offset, size_t count,
-	unsigned int indexsz, int basevertex
+	int basevertex
 ) {
-	mgl_buffer tmpebo = mgl_create_buffer(ds->ebo, GL_ELEMENT_ARRAY_BUFFER, 0);
-	void *elements;
+	GLuint *ebo_uint;
+	GLushort *ebo_ushort;
+	GLubyte *ebo_ubyte;
+
+	int checkexpand = basevertex > 0 && ds->ebo->indexsz < 4 && (ds->ebo->modified || ds->ebo->mapped);
+	int originalmap = ds->ebo->mapped != NULL;
 	size_t i;
 
-	mgl_internal_use_buffer(&tmpebo);
-	elements = (unsigned char *)mgl.MapBuffer(GL_ELEMENT_ARRAY_BUFFER, GL_WRITE_ONLY) + offset;
+	mgl_internal_use_buffer(ds->ebo);
+	if (!ds->ebo->mapped) ds->ebo->mapped = mglMapBuffer(ds->ebo, checkexpand ? MGL_ACCESS_READWRITE : MGL_ACCESS_WRITE);
 
-	for (i = 0; i < count; ++i) {
-		/* TODO: type expansion */
-		switch (indexsz) {
-			case 4: ((GLuint *)elements)[i] = (GLuint)((intptr_t)((GLuint *)elements)[i] + basevertex); break;
-			case 2: ((GLushort *)elements)[i] = (GLushort)((intptr_t)((GLushort *)elements)[i] + basevertex); break;
-			case 1: FALLTHROUGH
-			default: ((GLubyte *)elements)[i] = (GLubyte)((intptr_t)((GLubyte *)elements)[i] + basevertex); break;
+	ebo_uint = (GLuint *)ds->ebo->mapped;
+	ebo_ushort = (GLushort *)ds->ebo->mapped;
+	ebo_ubyte = (GLubyte *)ds->ebo->mapped;
+
+	if (checkexpand) {
+		int expand = 0;
+		for (i = offset; i < count && !expand; ++i) {
+			if (ds->ebo->indexsz == 2) expand = ((intptr_t)ebo_ushort[i] + basevertex) > (GLushort)(-1);
+			else expand = ((intptr_t)ebo_ubyte + basevertex) > (GLubyte)(-1);
+		}
+
+		if (expand) {
+			size_t full_count = ds->ebo->size / ds->ebo->indexsz, bytes = full_count * sizeof (GLuint);
+			unsigned int positivebv = (unsigned int)basevertex;
+			GLuint *large = (GLuint *)malloc(bytes);
+			if (!large) goto skip_expand;
+
+			for (i = 0; i < full_count; ++i) {
+				if (ds->ebo->indexsz == 2) large[i] = (GLuint)ebo_ushort[i] + positivebv;
+				else large[i] = (GLuint)ebo_ubyte[i] + positivebv;
+			}
+
+			mglMapBuffer(ds->ebo, MGL_ACCESS_UNMAP);
+			mglBufferData(ds->ebo, MGL_USAGE_CONSTANT, large, bytes);
+			mglMapBuffer(ds->ebo, MGL_ACCESS_READ);
+
+			free(large);
+			ds->ebo->indexsz = 4;
+			ds->ebo->size = bytes;
 		}
 	}
+
+skip_expand:
+	for (i = offset; i < count; ++i) {
+		switch (ds->ebo->indexsz) {
+			case 4: ebo_uint[i] = (GLuint)((intptr_t)ebo_uint[i] + basevertex); break;
+			case 2: ebo_ushort[i] = (GLushort)((intptr_t)ebo_ushort[i] + basevertex); break;
+			case 1: FALLTHROUGH
+			default: ebo_ubyte[i] = (GLubyte)((intptr_t)ebo_ubyte[i] + basevertex); break;
+		}
+	}
+
+	ds->ebo->modified = 0;
+	if (!originalmap) mglMapBuffer(ds->ebo, MGL_ACCESS_UNMAP);
 }
 
 static void mgl_internal_reset_attribs(const mgl_datastore *ds, unsigned int bitfield_completed)
@@ -4388,7 +4456,7 @@ static void mgl_internal_draw_instanced(
 	unsigned int completed_bitfield = 0, i = 0, use_scratch_ebo = 0;
 
 	if (mgl.DrawArraysInstancedBaseInstance) {
-		if (ds->indexsz) mgl.DrawElementsInstancedBaseVertexBaseInstance(drawtype, count, index_type, (const void *)data_offset, instance_count, vertex_offset, instance_offset);
+		if (ds->ebo) mgl.DrawElementsInstancedBaseVertexBaseInstance(drawtype, count, index_type, (const void *)data_offset, instance_count, vertex_offset, instance_offset);
 		else mgl.DrawArraysInstancedBaseInstance(drawtype, (GLint)data_offset, count, instance_count, instance_offset);
 		return;
 	}
@@ -4427,15 +4495,15 @@ static void mgl_internal_draw_instanced(
 		completed_bitfield |= 1 << i;
 	}
 
-	if (use_scratch_ebo) mgl_internal_base_vertex_ebo(ds, data_offset, (size_t)count, ds->indexsz, vertex_offset);
+	if (use_scratch_ebo) mgl_internal_base_vertex_ebo(ds, data_offset, (size_t)count, vertex_offset);
 
 normal_draw:
-	if (ds->indexsz) {
+	if (ds->ebo) {
 		if (mgl.DrawElementsInstancedBaseVertex) mgl.DrawElementsInstancedBaseVertex(drawtype, count, index_type, (const void *)data_offset, instance_count, vertex_offset);
 		else mgl_indirect_DrawElementsInstanced(drawtype, count, index_type, (const void *)data_offset, instance_count);
 	} else mgl_indirect_DrawArraysInstanced(drawtype, (GLint)data_offset, count, instance_count);
 
-	if (use_scratch_ebo) mgl_internal_base_vertex_ebo(ds, data_offset, (size_t)count, ds->indexsz, -vertex_offset);
+	if (use_scratch_ebo) mgl_internal_base_vertex_ebo(ds, data_offset, (size_t)count, -vertex_offset);
 	else if (i) mgl_internal_reset_attribs(ds, completed_bitfield);
 }
 MGL_API void mglDrawInstanced(const mgl_datastore *ds, const mgl_program *program, mgl_drawtype primitive, unsigned int offset, unsigned int count, unsigned int instance_offset, unsigned int instance_count, int element_constant)
@@ -4443,7 +4511,7 @@ MGL_API void mglDrawInstanced(const mgl_datastore *ds, const mgl_program *progra
 	GLenum drawtype;
 
 	if (ds->id == MGL_INVALID_ID || program->id == MGL_INVALID_ID) return;
-	if (!ds->indexsz && element_constant) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "element_constant (%d) is only available for drawing with an element buffer (DSID %u)", element_constant, ds->id); return; }
+	if (!ds->ebo && element_constant) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "element_constant (%d) is only available for drawing with an element buffer (DSID %u)", element_constant, ds->id); return; }
 	if (!ds->instanced) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No instanced attribute set for instanced drawing (DSID %u)", ds->id); return; }
 	if (!count || !instance_count) return;
 
@@ -4453,11 +4521,11 @@ MGL_API void mglDrawInstanced(const mgl_datastore *ds, const mgl_program *progra
 	mgl_internal_use_program(program);
 	mgl_internal_use_ds(ds);
 
-	if (ds->indexsz) {
+	if (ds->ebo) {
 		mgl_internal_draw_instanced(
 			ds, program,
-			drawtype, mgl_internal_indexsz_type(ds->indexsz),
-			(size_t)offset * ds->indexsz,
+			drawtype, mgl_internal_indexsz_type(ds->ebo->indexsz),
+			(size_t)offset * ds->ebo->indexsz,
 			element_constant, (int)count, instance_offset, (int)instance_count
 		);
 	} else {
@@ -4472,11 +4540,18 @@ MGL_API void mglDrawInstanced(const mgl_datastore *ds, const mgl_program *progra
 MGL_API void mglDrawIndirect(const mgl_datastore *ds, const mgl_program *program, mgl_drawtype primitive, unsigned int cmd_offset, unsigned int cmd_count)
 {
 	GLenum drawtype;
+	size_t max_cmd;
 
 	if (ds->id == MGL_INVALID_ID || program->id == MGL_INVALID_ID) return;
 	if (!ds->instanced) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No instanced attribute set for indirect drawing (DSID %u)", ds->id); return; }
 	if (!ds->indirect) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No indirect buffer available for indirect drawing (DSID %u)", ds->id); return; }
 	if (!cmd_count) return;
+
+	max_cmd = ds->indirect->size / (ds->ebo ? sizeof(mgl_indexed_indirect_cmd) : sizeof(mgl_indirect_cmd));
+	if (cmd_offset + cmd_count * (ds->ebo ? sizeof(mgl_indexed_indirect_cmd) : sizeof(mgl_indirect_cmd)) > ds->indirect->size) {
+		mgl_internal_log(MGL_ERROR_INVALID_NUMBER, "The indirect command count and offset go outside the amount of commands stored (%u + %u > %u)", cmd_offset, cmd_count, (unsigned int)max_cmd);
+		return;
+	}
 
 	drawtype = mgl_internal_primitive_type(primitive);
 	if (drawtype == MGL_INVALID_ENUM) return;
@@ -4485,25 +4560,24 @@ MGL_API void mglDrawIndirect(const mgl_datastore *ds, const mgl_program *program
 	mgl_internal_use_ds(ds);
 
 	if (mgl.MultiDrawArraysIndirect) {
-		mgl.BindBuffer(GL_DRAW_INDIRECT_BUFFER, ds->indirect);
-		if (ds->indexsz) mgl.MultiDrawElementsIndirect(drawtype, mgl_internal_indexsz_type(ds->indexsz), (const void *)(sizeof(mgl_indexed_indirect_cmd) * cmd_offset), (GLsizei)cmd_count, 0);
+		mgl.BindBuffer(GL_DRAW_INDIRECT_BUFFER, ds->indirect->id);
+		if (ds->ebo) mgl.MultiDrawElementsIndirect(drawtype, mgl_internal_indexsz_type(ds->ebo->indexsz), (const void *)(sizeof(mgl_indexed_indirect_cmd) * cmd_offset), (GLsizei)cmd_count, 0);
 		else mgl.MultiDrawArraysIndirect(drawtype, (const void *)(sizeof(mgl_indirect_cmd) * cmd_offset), (GLsizei)cmd_count, 0);
 	} else {
 		unsigned int last = cmd_offset + cmd_count, i;
 		const void *mapcmds;
-		mgl_buffer tmpindirect = mgl_create_buffer(ds->indirect, GL_COPY_READ_BUFFER, 0);
 
-		mgl_internal_use_buffer(&tmpindirect);
+		mgl_internal_use_buffer(ds->indirect);
 		mapcmds = mgl.MapBuffer(GL_COPY_READ_BUFFER, GL_READ_ONLY);
 
-		if (ds->indexsz) {
-			GLenum index_type = mgl_internal_indexsz_type(ds->indexsz);
+		if (ds->ebo) {
+			GLenum index_type = mgl_internal_indexsz_type(ds->ebo->indexsz);
 			for (i = cmd_offset; i < last; ++i) {
 				const mgl_indexed_indirect_cmd *cmd = (const mgl_indexed_indirect_cmd *)mapcmds + i;
 				mgl_internal_draw_instanced(
 					ds, program,
 					drawtype, index_type,
-					cmd->offset * (unsigned int)ds->indexsz,
+					cmd->offset * (unsigned int)ds->ebo->indexsz,
 					cmd->element_constant, (int)cmd->count,
 					cmd->instance_offset, (int)cmd->instance_count
 				);
@@ -4598,9 +4672,11 @@ MGL_API void mglDestroyTexture(mgl_texture *texture)
 }
 MGL_API void mglDestroyDataStore(mgl_datastore *ds)
 {
+	unsigned int id;
 	if (!ds) return;
 	if (mgl.currentvao == ds->id) mgl_internal_use_ds(NULL);
-	mgl.DeleteVertexArrays(1, &ds->id);
+	id = (unsigned int)ds->id;
+	mgl.DeleteVertexArrays(1, &id);
 	memset(ds, 0, sizeof *ds);
 }
 MGL_API void mglDestroyBuffer(mgl_buffer *buffer, mgl_datastore *ds)
@@ -4628,10 +4704,12 @@ MGL_API void mglDestroyBuffer(mgl_buffer *buffer, mgl_datastore *ds)
 		} else {
 			mgl.BindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 			mgl.currentbufs[index] = 0;
-			ds->indexsz = 0;
+			ds->ebo = NULL;
 		}
 		ds->instanced = otherdivisor;
-	} else if (buffer->type == GL_DRAW_INDIRECT_BUFFER) ds->indirect = 0;
+	} else if (buffer->type == GL_DRAW_INDIRECT_BUFFER) ds->indirect = NULL;
+
+	if (buffer->mapped) mglMapBuffer(buffer, MGL_ACCESS_UNMAP);
 
 	mgl.DeleteBuffers(1, &buffer->id);
 	if (mgl.currentbufs[index] == buffer->id) {
