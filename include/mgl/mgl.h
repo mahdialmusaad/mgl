@@ -28,6 +28,10 @@
 typedef enum {
 	/* Polygon fill mode values. MGL_POLYGON_FILL by default. */
 	MGL_POLYGON_POINTS, MGL_POLYGON_LINES, MGL_POLYGON_FILL,
+	/* Stencil feature values. Disabled by default - default enabled value is MGL_STENCIL_ALWAYS. */
+	MGL_STENCIL_OFF, MGL_STENCIL_ON, MGL_STENCIL_NEVER, MGL_STENCIL_LESS,
+	MGL_STENCIL_EQUAL, MGL_STENCIL_LEQUAL, MGL_STENCIL_GREATER,
+	MGL_STENCIL_NEQUAL, MGL_STENCIL_GEQUAL, MGL_STENCIL_ALWAYS,
 	/* Depth feature values. Disabled by default - recommended and default enabled value is MGL_DEPTH_LESS. */
 	MGL_DEPTH_OFF, MGL_DEPTH_ON, MGL_DEPTH_NEVER, MGL_DEPTH_LESS,
 	MGL_DEPTH_EQUAL, MGL_DEPTH_LEQUAL, MGL_DEPTH_GREATER,
@@ -232,7 +236,9 @@ typedef enum {
 	/* Bit to clear the depth buffer. */
 	MGL_CLEAR_DEPTH = 0x1,
 	/* Bit to clear the color set via mglColor with MGL_COLOR_CLEAR to the framebuffer. */
-	MGL_CLEAR_COLOR = 0x2
+	MGL_CLEAR_COLOR = 0x2,
+	/* Bit to clear the stencil buffer. */
+	MGL_CLEAR_STENCIL = 0x4
 } mgl_clearbits;
 
 typedef enum {
@@ -335,6 +341,8 @@ MGL_API const char *mglString(unsigned int id);
 MGL_API int mglValue(mgl_valueid id);
 /* Sets a color value for a specific purpose. */
 MGL_API void mglColor(mgl_coltype coltype, float r, float g, float b, float a);
+/* Sets the stencil write mask. */
+MGL_API void mglStencil(unsigned int mask);
 /* Get the current GL timestamp in nanoseconds as a split 64-bit number.
    Either pointer may be NULL. */
 MGL_API void mglTimestamp(unsigned int *lower_bits, unsigned int *higher_bits);

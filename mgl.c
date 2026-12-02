@@ -3037,6 +3037,21 @@ static GLenum mgl_internal_polygon_type(mgl_state type)
 	}
 }
 
+static GLenum mgl_internal_stencil_type(mgl_state type)
+{
+	switch ((int)type) {
+		case MGL_STENCIL_NEVER: return GL_NEVER;
+		case MGL_STENCIL_LESS: return GL_LESS;
+		case MGL_STENCIL_EQUAL: return GL_EQUAL;
+		case MGL_STENCIL_LEQUAL: return GL_LEQUAL;
+		case MGL_STENCIL_GREATER: return GL_GREATER;
+		case MGL_STENCIL_NEQUAL: return GL_NOTEQUAL;
+		case MGL_STENCIL_GEQUAL: return GL_GEQUAL;
+		case MGL_STENCIL_ALWAYS: return GL_ALWAYS;
+		default: MGL_INVALID_LOG("Invalid stencil type %u", type);
+	}
+}
+
 static GLenum mgl_internal_depth_type(mgl_state type)
 {
 	switch ((int)type) {
@@ -3788,6 +3803,10 @@ MGL_API void mglColor(mgl_coltype coltype, float r, float g, float b, float a)
 	cols->b = b;
 	cols->a = a;
 }
+MGL_API void mglStencil(unsigned int mask)
+{
+	mgl.StencilMask(mask);
+}
 MGL_API void mglTimestamp(unsigned int *lower_bits, unsigned int *higher_bits)
 {
 	GLint64 tsgl = 0;
@@ -3812,6 +3831,8 @@ MGL_API void mglFeature(mgl_state state)
 {
 	if (state == MGL_DEPTH_OFF) mgl.Disable(GL_DEPTH_TEST);
 	else if (state == MGL_DEPTH_ON) mgl.Enable(GL_DEPTH_TEST);
+	else if (state == MGL_STENCIL_OFF) mgl.Disable(GL_STENCIL_TEST);
+	else if (state == MGL_STENCIL_ON) { mgl.Enable(GL_STENCIL_TEST); mgl.StencilOp(GL_KEEP, GL_KEEP, GL_REPLACE); }
 	else if (state == MGL_BLEND_OFF) mgl.Disable(GL_BLEND);
 	else if (state == MGL_DEPTH_READONLY) mgl.DepthMask(GL_FALSE);
 	else if (state == MGL_DEPTH_WRITEABLE) mgl.DepthMask(GL_TRUE);
@@ -3821,6 +3842,8 @@ MGL_API void mglFeature(mgl_state state)
 	else if (state == MGL_DOWNGRADE_SSBO_ON) mgl.downgrade_ssbo = !mgl.ShaderStorageBlockBinding;
 	else if (state >= MGL_POLYGON_POINTS && state <= MGL_POLYGON_FILL) {
 		mgl.PolygonMode(GL_FRONT_AND_BACK, mgl_internal_polygon_type(state));
+	} else if (state >= MGL_STENCIL_NEVER && state <= MGL_STENCIL_ALWAYS) {
+		mgl.StencilFunc(mgl_internal_stencil_type(state), 1, (GLuint)-1);
 	} else if (state >= MGL_DEPTH_NEVER && state <= MGL_DEPTH_ALWAYS) {
 		mgl.Enable(GL_DEPTH_TEST);
 		mgl.DepthFunc(mgl_internal_depth_type(state));
