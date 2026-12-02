@@ -2089,6 +2089,11 @@ static struct mgl_context {
 	void (APICALL *DrawArraysInstancedARB)(GLenum, GLint, GLsizei, GLsizei);
 	void (APICALL *DrawElementsInstancedARB)(GLenum, GLsizei, GLenum, const void *, GLsizei);
 
+	void (APICALL *DebugMessageControlARB)(GLenum source, GLenum type, GLenum severity, GLsizei count, const GLuint* ids, GLboolean enabled);
+	void (APICALL *DebugMessageInsertARB)(GLenum source, GLenum type, GLuint id, GLenum severity, GLsizei length, const char* buf);
+	void (APICALL *DebugMessageCallbackARB)(GLDEBUGPROC callback, const void* userParam);
+	GLuint (APICALL *GetDebugMessageLogARB)(GLuint count, GLsizei bufSize, GLenum* sources, GLenum* types, GLuint* ids, GLenum* severities, GLsizei* lengths, char* messageLog);
+
 	void (*user_debug)(int, const char *);
 
 	mgl_rgba blendcst, clearcol, texbordercol;
@@ -3631,6 +3636,14 @@ MGL_API int mglInit(void (*load(const char *))(void), int wanted_version)
 			MGL_MANUAL_LOAD(DispatchCompute);
 		}
 
+		if (!mgl.DebugMessageCallback && mgl_internal_extension("GL_ARB_debug_output")) {
+			MGL_MANUAL_LOAD(DebugMessageControlARB);
+			MGL_MANUAL_LOAD(DebugMessageInsertARB);
+			MGL_MANUAL_LOAD(DebugMessageCallbackARB);
+			MGL_MANUAL_LOAD(GetDebugMessageLogARB);
+			MGL_MANUAL_LOAD(GetPointerv);
+		}
+
 		if (!mgl.BufferStorage && mgl_internal_extension("GL_ARB_buffer_storage")) {
 			MGL_MANUAL_LOAD(BufferStorage);
 		}
@@ -3740,12 +3753,14 @@ MGL_API void mglDebug(void (*debug_callback)(int, const char *))
 {
 	mgl.user_debug = debug_callback;
 
-	if (mgl.DebugMessageCallback) {
+	if (mgl.DebugMessageCallback || mgl.DebugMessageCallbackARB) {
 		if (debug_callback) {
 			mgl.Enable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
 			mgl.Enable(GL_DEBUG_OUTPUT);
-			mgl.DebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, NULL, GL_TRUE);
-			mgl.DebugMessageCallback(mgl_internal_debug_callback, NULL);
+			if (mgl.DebugMessageControl) mgl.DebugMessageControl(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, NULL, GL_TRUE);
+			else mgl.DebugMessageControlARB(GL_DONT_CARE, GL_DONT_CARE, GL_DONT_CARE, 0, NULL, GL_TRUE);
+			if (mgl.DebugMessageCallback) mgl.DebugMessageCallback(mgl_internal_debug_callback, NULL);
+			else mgl.DebugMessageCallbackARB(mgl_internal_debug_callback, NULL);
 		} else {
 			mgl.Disable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
 			mgl.Disable(GL_DEBUG_OUTPUT);
@@ -4111,7 +4126,7 @@ MGL_API void mglDataStoreAttribute(mgl_datastore *ds, const mgl_buffer *buffer, 
 
 	if (components == MGL_INVALID_ENUM || indices == MGL_INVALID_ENUM || datatype == MGL_INVALID_ENUM || sizeof_component == MGL_INVALID_ENUM) return;
 	if (datatype == GL_DOUBLE && !mgl.VertexAttribLPointer) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Double attribute is not supported (%d, needs 41+)", mgl.loaded_version);
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Double attribute is not supported (%d)", mgl.loaded_version);
 		return;
 	}
 
@@ -4156,7 +4171,7 @@ MGL_API mgl_shader mglCreateShader(mgl_shadertype type, const char **sources, in
 		return mgl_create_shader(MGL_INVALID_ID, 0, 0, 0);
 	}
 	if (basetype == GL_COMPUTE_SHADER && !mgl.DispatchCompute) {
-		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Compute shaders are not supported (%d, needs 43+)", mgl.loaded_version);
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "Compute shaders are not supported (%d)", mgl.loaded_version);
 		return mgl_create_shader(MGL_INVALID_ID, 0, 0, 0);
 	}
 
