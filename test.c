@@ -160,6 +160,9 @@ int main(int argc, char **argv)
 		glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 0);
 		apiver = 30;
 	}
+#ifdef __APPLE__
+	glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
+#endif
 	window = glfwCreateWindow(wwidth, wheight, "mgl", NULL, NULL);
 	if (!window) { fprintf(stderr, "Failed to create window\n"); exit(EXIT_FAILURE); }
 	glfwMakeContextCurrent(window);
