@@ -3876,13 +3876,21 @@ MGL_API mgl_buffer mglCreateBuffer(mgl_buffertype type)
 MGL_API void mglBufferData(mgl_buffer *buffer, mgl_usage usage, const void *data, size_t bytes)
 {
 	GLenum hint;
+
 	if (!buffer || buffer->id == MGL_INVALID_ID) return;
+	if ((buffer->type == MGL_BUFFER_UNIFORM && bytes > (size_t)mgl.max_ubo_size) || (buffer->type == MGL_BUFFER_SHADER_STORAGE && bytes > (size_t)mgl.max_ssbo_size)) {
+		mgl_internal_log(MGL_ERROR_UNSUPPORTED, "The given buffer type does not support buffers this large (%u > %d)\n", (unsigned int)bytes, buffer->type == MGL_BUFFER_UNIFORM ? mgl.max_ubo_size : mgl.max_ssbo_size);
+		return;
+	}
+
 	hint = mgl_internal_buffer_hint(buffer->type, usage);
 	if (hint == MGL_INVALID_ENUM) return;
+
 	mgl_internal_use_buffer(buffer);
-	/* TODO: more buffer options */
+
 	if (usage == MGL_USAGE_CONSTANT && mgl.BufferStorage) mgl.BufferStorage(buffer->type, (GLsizeiptr)bytes, data, GL_DYNAMIC_STORAGE_BIT | GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_COHERENT_BIT | GL_MAP_PERSISTENT_BIT);
 	else mgl.BufferData(buffer->type, (GLsizeiptr)bytes, data, hint);
+
 	buffer->size = bytes;
 	buffer->modified = 1;
 }
