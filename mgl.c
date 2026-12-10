@@ -4550,7 +4550,6 @@ MGL_API void mglDrawInstanced(const mgl_datastore *ds, const mgl_program *progra
 
 	if (ds->id == MGL_INVALID_ID || program->id == MGL_INVALID_ID) return;
 	if (!ds->ebo && element_constant) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "element_constant (%d) is only available for drawing with an element buffer (DSID %u)", element_constant, ds->id); return; }
-	if (!ds->instanced) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No instanced attribute set for instanced drawing (DSID %u)", ds->id); return; }
 	if (!count || !instance_count) return;
 
 	drawtype = mgl_internal_primitive_type(primitive);
