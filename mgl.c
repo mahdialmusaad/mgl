@@ -4332,7 +4332,7 @@ MGL_API mgl_uniform mglLocateUniform(const mgl_program *program, const char *nam
 		char indexname[2048];
 		GLint size, length;
 		mgl.GetActiveUniform(program->id, i, sizeof indexname, &length, &size, &type, indexname);
-		if (strcmp(name, indexname) != 0) continue;
+		if (strcmp(name, indexname) == 0) break;
 	}
 
 	return mgl_create_uniform((unsigned int)location + 1, type);
