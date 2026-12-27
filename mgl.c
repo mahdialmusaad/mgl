@@ -3958,12 +3958,11 @@ MGL_API void *mglMapBuffer(mgl_buffer *buffer, mgl_access access)
 {
 	void *result = NULL;
 	if (!buffer || buffer->id == MGL_INVALID_ID) return NULL;
-	if (buffer->mapped) mgl.UnmapBuffer(buffer->id);
 	mgl_internal_use_buffer(buffer);
 	if (access != MGL_ACCESS_UNMAP) {
 		GLenum uaccess = mgl_internal_access_type(access);
 		if (uaccess != MGL_INVALID_ENUM) result = mgl.MapBuffer(buffer->type, uaccess);
-	} else mgl.UnmapBuffer(buffer->id);
+	} else mgl.UnmapBuffer(buffer->type);
 	buffer->mapped = result;
 	return result;
 }
@@ -4588,7 +4587,6 @@ MGL_API void mglDrawIndirect(const mgl_datastore *ds, const mgl_program *program
 	size_t max_cmd;
 
 	if (ds->id == MGL_INVALID_ID || program->id == MGL_INVALID_ID) return;
-	if (!ds->instanced) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No instanced attribute set for indirect drawing (DSID %u)", ds->id); return; }
 	if (!ds->indirect) { mgl_internal_log(MGL_ERROR_NOT_DRAWABLE, "No indirect buffer available for indirect drawing (DSID %u)", ds->id); return; }
 	if (!cmd_count) return;
 
@@ -4603,17 +4601,14 @@ MGL_API void mglDrawIndirect(const mgl_datastore *ds, const mgl_program *program
 
 	mgl_internal_use_program(program);
 	mgl_internal_use_ds(ds);
+	mgl_internal_use_buffer(ds->indirect);
 
 	if (mgl.MultiDrawArraysIndirect) {
-		mgl.BindBuffer(GL_DRAW_INDIRECT_BUFFER, ds->indirect->id);
 		if (ds->ebo) mgl.MultiDrawElementsIndirect(drawtype, mgl_internal_indexsz_type(ds->ebo->indexsz), (const void *)(sizeof(mgl_indexed_indirect_cmd) * cmd_offset), (GLsizei)cmd_count, 0);
 		else mgl.MultiDrawArraysIndirect(drawtype, (const void *)(sizeof(mgl_indirect_cmd) * cmd_offset), (GLsizei)cmd_count, 0);
 	} else {
 		unsigned int last = cmd_offset + cmd_count, i;
-		const void *mapcmds;
-
-		mgl_internal_use_buffer(ds->indirect);
-		mapcmds = mgl.MapBuffer(GL_COPY_READ_BUFFER, GL_READ_ONLY);
+		const void *mapcmds = mgl.MapBuffer(GL_COPY_READ_BUFFER, GL_READ_ONLY);
 
 		if (ds->ebo) {
 			GLenum index_type = mgl_internal_indexsz_type(ds->ebo->indexsz);
